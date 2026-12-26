@@ -1,25 +1,127 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable validation helpers
     function isValidId(id) {
-      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string
+        && id.size() > 0
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidSystemConfig(data) {
+      return data.keys().hasAll(['adminPin'])
+        && data.keys().hasOnly(['adminPin', 'updatedAt'])
+        && data.adminPin is string
+        && data.adminPin.size() >= 4
+        && data.adminPin.size() <= 32
+        && isValidOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidStaffDirectory(data) {
+      return data.keys().hasAll(['staff'])
+        && data.keys().hasOnly(['staff', 'updatedAt'])
+        && data.staff is list
+        && data.staff.size() <= 200
+        && (data.staff.size() == 0 || (
+          data.staff[0] is map
+          && data.staff[0].keys().hasAll(['name', 'role'])
+          && data.staff[0].name is string
+          && data.staff[0].name.size() <= 120
+          && data.staff[0].role is string
+          && data.staff[0].role.size() <= 120
+        ))
+        && isValidOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidReportDoc(reportId, data) {
+      return data.keys().hasAll(['id', 'month', 'dataJson'])
+        && data.keys().hasOnly([
+          'id',
+          'month',
+          'reportDate',
+          'status',
+          'dataJson',
+          'hasOffloadedAssets',
+          'assetVersion',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id == reportId
+        && data.month is string
+        && data.month.size() <= 100
+        && isValidOptionalString(data, 'reportDate', 64)
+        && (!( 'status' in data ) || data.status in ['draft', 'in_progress', 'completed'])
+        && data.dataJson is string
+        && data.dataJson.size() > 0
+        && data.dataJson.size() <= 950000
+        && (!( 'hasOffloadedAssets' in data ) || data.hasOffloadedAssets is bool)
+        && isValidOptionalString(data, 'assetVersion', 64)
+        && isValidOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidReportAssetChunk(reportId, assetId, data) {
+      return data.keys().hasAll(['id', 'reportId', 'assetKey', 'chunkIndex', 'totalChunks', 'data'])
+        && data.keys().hasOnly(['id', 'reportId', 'assetKey', 'chunkIndex', 'totalChunks', 'data', 'updatedAt'])
+        && data.id is string
+        && data.id == assetId
+        && data.reportId is string
+        && data.reportId == reportId
+        && data.assetKey is string
+        && data.assetKey.size() > 0
+        && data.assetKey.size() <= 200
+        && data.chunkIndex is int
+        && data.chunkIndex >= 0
+        && data.chunkIndex < 1000
+        && data.totalChunks is int
+        && data.totalChunks >= 1
+        && data.totalChunks <= 1000
+        && data.chunkIndex < data.totalChunks
+        && data.data is string
+        && data.data.size() <= 650000
+        && isValidOptionalString(data, 'updatedAt', 64);
+    }
+
+    // Shared app settings (Admin PIN & shared staff directory)
+    // Note: App uses shared PIN UX without Firebase Auth; upgrading to Google Login is recommended for stricter production RBAC.
     match /app_settings/{settingId} {
-      allow read: if true;
-      allow write: if isValidId(settingId)
-        && request.resource.data.adminPin is string
-        && request.resource.data.adminPin.size() >= 4
-        && request.resource.data.adminPin.size() <= 32;
+      allow get: if isValidId(settingId) && settingId in ['system_config', 'staff_directory'];
+      allow create, update: if isValidId(settingId) && (
+        (settingId == 'system_config' && isValidSystemConfig(incoming())) ||
+        (settingId == 'staff_directory' && isValidStaffDirectory(incoming()))
+      );
     }
 
+    // Shared monthly PCCC inspection reports
     match /reports/{reportId} {
-      allow read: if true;
-      allow write: if isValidId(reportId)
-        && request.resource.data.id is string
-        && request.resource.data.month is string
-        && request.resource.data.dataJson is string;
+      allow get: if isValidId(reportId);
+      allow list: if true;
+      allow create, update: if isValidId(reportId) && isValidReportDoc(reportId, incoming());
       allow delete: if isValidId(reportId);
+
+      // Chunked media assets (photos, PDFs, rendered PDF pages, large signatures)
+      match /assets/{assetId} {
+        allow get: if isValidId(reportId) && isValidId(assetId);
+        allow list: if true;
+        allow create, update: if isValidId(reportId)
+          && isValidId(assetId)
+          && isValidReportAssetChunk(reportId, assetId, incoming())
+          && exists(/databases/$(database)/documents/reports/$(reportId));
+        allow delete: if isValidId(reportId) && isValidId(assetId);
+      }
     }
   }
 }

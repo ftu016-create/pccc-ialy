@@ -599,6 +599,17 @@ Sau mỗi thay đổi quan trọng:
 5. Ghi ngày cập nhật.
 6. Không ghi thông tin bí mật.
 
+Cập nhật gần nhất:
+- Sửa triệt để lỗi đồng bộ đa thiết bị / đa tài khoản qua Firebase Firestore (`src/lib/firebase.ts`, `src/services/storage.ts`, `src/services/adminAuth.ts`, `src/App.tsx`, `src/components/ReportHistory.tsx`, `src/components/PhotoAnnexManager.tsx`, `src/components/StaffManagerModal.tsx`).
+- Kết nối trực tiếp `storageService` với Firestore real-time (`onSnapshot`) làm nguồn dữ liệu chính: tự động đồng bộ tức thì khi thêm, sửa, xóa (kể cả xóa biên bản cuối cùng), và khôi phục bản sao lưu giữa các máy tính (hoạt động cả trên Cloud Run và Vercel static).
+- Tách ảnh, PDF, ảnh trang PDF và chữ ký lớn sang subcollection `/reports/{reportId}/assets/{assetId}` theo từng chunk <= 600 KB để không bao giờ vượt giới hạn 1 MB/document của Firestore; có garbage-collection xóa chunk mồ côi khi xóa ảnh/PDF/biên bản.
+- Di chuyển an toàn 1 lần dữ liệu cũ (IndexedDB / `/api/reports`) lên Firestore nếu đám mây đang trống ở lần đầu; sau đó không tự sinh dữ liệu mẫu đè lên danh sách rỗng.
+- Sửa lỗi split-brain mã PIN Admin (luôn đồng bộ cả Firestore và `/api/admin/pin`, so sánh theo `updatedAt`, bỏ polling 15s và bỏ endpoint công khai ngoài).
+- Đồng bộ `staff_directory` (Danh sách đoàn kiểm tra) qua Firestore `/app_settings/staff_directory`.
+- Debounce lưu mô tả ảnh trong `PhotoAnnexManager.tsx`, sửa bug kiểm tra truthy khi khôi phục JSON ở `ReportHistory.tsx`, thêm nút "Làm mới" đồng bộ và hiển thị toast lỗi nếu mất mạng/lỗi đồng bộ đám mây.
+- Cập nhật `firebase-blueprint.json` và siết chặt `firestore.rules` (default-deny, kiểm tra schema/kiểu/kích thước/allowlist trường, Master Gate `exists()` cho subcollection `assets`). Lưu ý bảo mật: ứng dụng vẫn dùng mô hình PIN Admin chung (chưa dùng Firebase Auth/Google Login); nên nâng cấp sang Google Login + phân quyền RBAC trên rules khi triển khai yêu cầu bảo mật cao hơn.
+- Tính năng trước đó: Tích hợp nút "🔄 Quét từ Google Sheet" tại mục Phương tiện chữa cháy (`FireExtinguisherScannerModal.tsx`, `ReportForm.tsx`).
+
 Ngày cập nhật gần nhất:
 
-`2026-09-19`
+`2026-12-26`

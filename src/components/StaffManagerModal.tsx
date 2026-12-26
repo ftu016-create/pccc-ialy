@@ -28,14 +28,14 @@ export const StaffManagerModal: React.FC<StaffManagerModalProps> = ({ onClose, o
     setStaffList(updated);
   };
 
-  const handleSave = () => {
-    storageService.saveStaffDirectory(staffList);
+  const handleSave = async () => {
+    await storageService.saveStaffDirectory(staffList);
     setSavedSuccess(true);
     onUpdate();
     setTimeout(() => {
       setSavedSuccess(false);
       onClose();
-    }, 600);
+    }, 500);
   };
 
   return (

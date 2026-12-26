@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ReportData, UserRole } from './types';
 import { storageService } from './services/storage';
 import { adminAuthService } from './services/adminAuth';
@@ -13,7 +13,7 @@ import { PrintPreviewModal } from './components/PrintPreviewModal';
 import { StaffManagerModal } from './components/StaffManagerModal';
 import { AdminPinModal } from './components/AdminPinModal';
 import { DocumentA4Content } from './components/DocumentA4Content';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function App() {
   const [reports, setReports] = useState<ReportData[]>(() => storageService.getAllReports());
@@ -27,17 +27,49 @@ export default function App() {
   const [isSaving, setIsSaving] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveMessageType, setSaveMessageType] = useState<'success' | 'error'>('success');
   const [showPrintPreview, setShowPrintPreview] = useState(false);
   const [showStaffModal, setShowStaffModal] = useState(false);
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinModalMode, setPinModalMode] = useState<'login' | 'change_pin'>('login');
   const [staffDirectory, setStaffDirectory] = useState(() => storageService.getStaffDirectory());
 
+  const isDirtyRef = useRef(isDirty);
+  const currentViewRef = useRef(currentView);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    isDirtyRef.current = isDirty;
+  }, [isDirty]);
+
+  useEffect(() => {
+    currentViewRef.current = currentView;
+  }, [currentView]);
+
+  const showToast = (msg: string, type: 'success' | 'error' = 'success', duration = 3500) => {
+    setSaveMessage(msg);
+    setSaveMessageType(type);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setSaveMessage(null);
+    }, duration);
+  };
+
   useEffect(() => {
     const unsubscribeAuth = adminAuthService.subscribe((role) => {
       setUserRole(role);
-      if (role === 'viewer' && currentView === 'form') {
+      if (role === 'viewer' && currentViewRef.current === 'form') {
         setCurrentView('history');
+      }
+    });
+
+    const unsubscribeStaff = storageService.subscribeStaff(() => {
+      setStaffDirectory(storageService.getStaffDirectory());
+    });
+
+    const unsubscribeSync = storageService.subscribeSyncStatus((status) => {
+      if (status.state === 'error' && status.message) {
+        showToast(status.message, 'error', 5000);
       }
     });
 
@@ -46,15 +78,36 @@ export default function App() {
       setReports(updatedList);
       setCurrentReport((prev) => {
         const found = updatedList.find((r) => r.id === prev.id);
-        if (found) {
-          const prevPdfs = (prev.attachedPdfs || []).length;
-          const foundPdfs = (found.attachedPdfs || []).length;
-          const prevPhotos = (prev.photos || []).length;
-          const foundPhotos = (found.photos || []).length;
+        if (!found) {
+          // If the currently viewed report was deleted on another device (or locally),
+          // switch gracefully instead of keeping a deleted ghost copy
+          if (updatedList.length > 0) {
+            if (!isDirtyRef.current && currentViewRef.current === 'preview') {
+              setCurrentView('history');
+            }
+            return isDirtyRef.current ? prev : updatedList[0];
+          }
+          if (!isDirtyRef.current) {
+            if (currentViewRef.current === 'preview') {
+              setCurrentView('history');
+            }
+            return createNewReport();
+          }
+          return prev;
+        }
+
+        // Update current report when remote changes arrive (if user isn't actively editing)
+        if (!isDirtyRef.current) {
+          const prevPhotosLen = (prev.photos || []).reduce((sum, p) => sum + (p.imageData?.length || 0), 0);
+          const foundPhotosLen = (found.photos || []).reduce((sum, p) => sum + (p.imageData?.length || 0), 0);
+          const prevPdfsLen = (prev.attachedPdfs || []).reduce((sum, p) => sum + (p.pdfData?.length || 0) + (p.pageImages?.length || 0), 0);
+          const foundPdfsLen = (found.attachedPdfs || []).reduce((sum, p) => sum + (p.pdfData?.length || 0) + (p.pageImages?.length || 0), 0);
           if (
-            foundPdfs > prevPdfs ||
-            foundPhotos > prevPhotos ||
-            found.updated_at > prev.updated_at
+            found.updated_at !== prev.updated_at ||
+            (found.photos || []).length !== (prev.photos || []).length ||
+            (found.attachedPdfs || []).length !== (prev.attachedPdfs || []).length ||
+            foundPhotosLen !== prevPhotosLen ||
+            foundPdfsLen !== prevPdfsLen
           ) {
             return found;
           }
@@ -65,9 +118,12 @@ export default function App() {
 
     return () => {
       unsubscribeAuth();
+      unsubscribeStaff();
+      unsubscribeSync();
       unsubscribeStorage();
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, [currentView]);
+  }, []);
 
   const refreshReports = () => {
     const updated = storageService.getAllReports();
@@ -86,8 +142,7 @@ export default function App() {
 
   const handleAdminLogout = () => {
     adminAuthService.logout();
-    setSaveMessage('Đã chuyển về chế độ Đồng nghiệp (Chỉ xem)');
-    setTimeout(() => setSaveMessage(null), 3000);
+    showToast('Đã chuyển về chế độ Đồng nghiệp (Chỉ xem)');
   };
 
   const handleReportChange = (updated: ReportData) => {
@@ -95,22 +150,25 @@ export default function App() {
     setIsDirty(true);
   };
 
-  const handleSaveReport = () => {
+  const handleSaveReport = async () => {
     if (userRole !== 'admin') {
       handleOpenAdminLogin();
       return;
     }
     setIsSaving(true);
-    setTimeout(() => {
-      storageService.saveReport(currentReport);
-      setIsDirty(false);
-      setIsSaving(false);
-      refreshReports();
-      setSaveMessage(`Đã lưu biên bản tháng ${currentReport.report_month}!`);
-      setTimeout(() => {
-        setSaveMessage(null);
-      }, 3000);
-    }, 150);
+    const ok = await storageService.saveReport(currentReport);
+    setIsDirty(false);
+    setIsSaving(false);
+    refreshReports();
+    if (ok) {
+      showToast(`Đã lưu & đồng bộ biên bản tháng ${currentReport.report_month}!`);
+    } else {
+      showToast(
+        `Đã lưu tạm trên máy tháng ${currentReport.report_month} (chưa đồng bộ được lên đám mây).`,
+        'error',
+        5000
+      );
+    }
   };
 
   const handleNewReport = () => {
@@ -138,28 +196,45 @@ export default function App() {
     const full = storageService.getReportById(report.id) || report;
     setCurrentReport(full);
     setIsDirty(false);
+
+    // Ensure offloaded photos/PDFs are hydrated if this report just arrived from another computer
+    storageService.ensureReportHydrated(report.id).then((hydrated) => {
+      if (hydrated) {
+        setCurrentReport((prev) => (prev.id === hydrated.id && !isDirtyRef.current ? hydrated : prev));
+      }
+    });
   };
 
   const handleExportWord = async () => {
-    // Auto-save before export to ensure persistence
+    let target = currentReport;
     if (userRole === 'admin') {
-      storageService.saveReport(currentReport);
-      setIsDirty(false);
-      refreshReports();
+      if (isDirty) {
+        await storageService.saveReport(currentReport);
+        setIsDirty(false);
+        refreshReports();
+      }
+    } else {
+      const hydrated = await storageService.ensureReportHydrated(currentReport.id);
+      if (hydrated) target = hydrated;
     }
-    setSaveMessage('Đang tải file Word (.docx)...');
-    setTimeout(() => setSaveMessage(null), 2500);
-    await exportReportToDocx(currentReport);
+    showToast('Đang tải file Word (.docx)...', 'success', 2500);
+    await exportReportToDocx(target);
   };
 
   const handleExportPdf = async () => {
     setIsExportingPdf(true);
-    setSaveMessage('Đang tạo file PDF...');
+    showToast('Đang tạo file PDF...', 'success', 4000);
     try {
+      let target = currentReport;
       if (userRole === 'admin') {
-        storageService.saveReport(currentReport);
-        setIsDirty(false);
-        refreshReports();
+        if (isDirty) {
+          await storageService.saveReport(currentReport);
+          setIsDirty(false);
+          refreshReports();
+        }
+      } else {
+        const hydrated = await storageService.ensureReportHydrated(currentReport.id);
+        if (hydrated) target = hydrated;
       }
 
       const docEl = document.getElementById('detail-document-canvas') ||
@@ -167,24 +242,28 @@ export default function App() {
                     document.getElementById('global-pdf-document');
 
       if (docEl) {
-        const filename = generatePdfFilename(currentReport);
-        await exportElementToPdf(docEl, filename, currentReport);
-        setSaveMessage('Đã tải xong file PDF!');
+        const filename = generatePdfFilename(target);
+        await exportElementToPdf(docEl, filename, target);
+        showToast('Đã tải xong file PDF!');
       } else {
-        handlePreviewPrint();
+        handlePreviewPrint(target);
       }
     } catch (err) {
       console.error('Error downloading PDF:', err);
       handlePreviewPrint();
     } finally {
       setIsExportingPdf(false);
-      setTimeout(() => setSaveMessage(null), 3000);
     }
   };
 
   const handlePreviewPrint = (report?: ReportData) => {
     if (report) {
       setCurrentReport(report);
+      storageService.ensureReportHydrated(report.id).then((hydrated) => {
+        if (hydrated) {
+          setCurrentReport((prev) => (prev.id === hydrated.id ? hydrated : prev));
+        }
+      });
     }
     setShowPrintPreview(true);
   };
@@ -231,8 +310,18 @@ export default function App() {
 
       {/* Floating Toast Notification */}
       {saveMessage && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2.5 bg-slate-900 text-white text-xs font-semibold rounded-2xl shadow-xl border border-slate-700 animate-in fade-in slide-in-from-bottom-2 duration-200">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+        <div
+          className={`fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2.5 text-white text-xs font-semibold rounded-2xl shadow-xl border animate-in fade-in slide-in-from-bottom-2 duration-200 ${
+            saveMessageType === 'error'
+              ? 'bg-rose-700 border-rose-500'
+              : 'bg-slate-900 border-slate-700'
+          }`}
+        >
+          {saveMessageType === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-rose-200 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
           <span>{saveMessage}</span>
         </div>
       )}
@@ -289,6 +378,7 @@ export default function App() {
             onNewReport={handleNewReport}
             onPreviewPrint={(rep) => handlePreviewPrint(rep)}
             onRefresh={refreshReports}
+            onShowToast={showToast}
             userRole={userRole}
             onOpenAdminLogin={handleOpenAdminLogin}
           />

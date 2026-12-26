@@ -1,0 +1,154 @@
+import React, { useState } from 'react';
+import { ReportData, UserRole } from '../types';
+import { Printer, Download, Edit3, ArrowLeft, ZoomIn, ZoomOut, FileText, Loader2, Lock } from 'lucide-react';
+import { exportElementToPdf, generatePdfFilename } from '../services/exportPdf';
+import { DocumentA4Content } from './DocumentA4Content';
+
+interface ReportDetailViewProps {
+  report: ReportData;
+  onEdit: () => void;
+  onBackToHistory?: () => void;
+  onExportWord: () => void;
+  onPrint: () => void;
+  userRole?: UserRole;
+  onOpenAdminLogin?: () => void;
+  onUpdateReport?: (updated: ReportData) => void;
+}
+
+export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
+  report,
+  onEdit,
+  onBackToHistory,
+  onExportWord,
+  onPrint,
+  userRole = 'viewer',
+  onOpenAdminLogin,
+  onUpdateReport,
+}) => {
+  const [zoom, setZoom] = useState<number>(100);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  const handleDownloadPdf = async () => {
+    const docEl = document.getElementById('detail-document-canvas');
+    if (!docEl) return;
+    try {
+      setIsExportingPdf(true);
+      // Temporarily remove scale transform for sharp 1:1 capture
+      const prevTransform = docEl.style.transform;
+      docEl.style.transform = 'none';
+      const filename = generatePdfFilename(report);
+      await exportElementToPdf(docEl, filename, report);
+      docEl.style.transform = prevTransform;
+    } catch (err) {
+      console.error('Error downloading PDF from detail view:', err);
+      onPrint();
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 space-y-4 font-sans">
+      {/* Action Bar Header */}
+      <div className="bg-white rounded-xl px-4 py-2.5 border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          {userRole === 'admin' ? (
+            <button
+              onClick={onEdit}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition cursor-pointer"
+              title="Chuyển sang màn hình soạn thảo"
+            >
+              <Edit3 className="w-3.5 h-3.5 text-blue-600" />
+              <span>Chỉnh sửa</span>
+            </button>
+          ) : (
+            onOpenAdminLogin && (
+              <button
+                onClick={onOpenAdminLogin}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-lg transition cursor-pointer shadow-xs"
+                title="Đăng nhập Admin để chỉnh sửa"
+              >
+                <Lock className="w-3.5 h-3.5 text-amber-600" />
+                <span>Đăng nhập để sửa</span>
+              </button>
+            )
+          )}
+
+          <div className="h-4 w-px bg-slate-200" />
+
+          <span className="font-bold text-slate-800 text-xs sm:text-sm">
+            Biên bản Tháng {report.report_month}
+          </span>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Zoom controls */}
+          <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
+            <button
+              onClick={() => setZoom((z) => Math.max(75, z - 10))}
+              className="p-1 hover:bg-white rounded text-slate-600 cursor-pointer"
+              title="Thu nhỏ"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <span className="px-1.5 font-mono text-[11px] text-slate-600">{zoom}%</span>
+            <button
+              onClick={() => setZoom((z) => Math.min(125, z + 10))}
+              className="p-1 hover:bg-white rounded text-slate-600 cursor-pointer"
+              title="Phóng to"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Direct Download PDF Button */}
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={isExportingPdf}
+            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
+            title="Tải file PDF"
+          >
+            {isExportingPdf ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FileText className="w-3.5 h-3.5" />
+            )}
+            <span>{isExportingPdf ? 'Tạo PDF...' : 'Tải PDF'}</span>
+          </button>
+
+          <button
+            onClick={onExportWord}
+            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-2xs transition cursor-pointer"
+            title="Xuất file Word"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Xuất Word</span>
+          </button>
+
+          <button
+            onClick={onPrint}
+            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition shadow-2xs cursor-pointer"
+            title="In văn bản"
+          >
+            <Printer className="w-3.5 h-3.5 text-slate-600" />
+            <span>In</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Document View Frame */}
+      <div className="overflow-x-auto pb-6 flex justify-center">
+        <DocumentA4Content
+          report={report}
+          id="detail-document-canvas"
+          className="rounded-2xl border border-slate-300 origin-top transition-transform duration-150"
+          style={{
+            transform: zoom !== 100 ? `scale(${zoom / 100})` : undefined,
+          }}
+        />
+      </div>
+    </div>
+  );
+};

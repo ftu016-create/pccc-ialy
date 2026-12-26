@@ -81,10 +81,10 @@ export const ReportHistoryList: React.FC<ReportHistoryListProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const content = event.target?.result as string;
       if (!content) return;
-      const res = storageService.importBackupJson(content);
+      const res = await storageService.importBackupJson(content);
       if (res.success && res.reports) {
         if (onImportReports) {
           onImportReports(res.reports);

@@ -162,51 +162,49 @@ export const Topbar: React.FC<TopbarProps> = ({
               </button>
             )}
 
-            {/* Tải PDF */}
-            {userRole === 'admin' && onExportPdf && (
-              <button
-                type="button"
-                id="btn-download-pdf"
-                onClick={onExportPdf}
-                disabled={isExportingPdf}
-                title={`Tải file PDF Tháng ${currentReport.report_month}`}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 active:bg-rose-800 rounded-xl shadow-xs transition whitespace-nowrap cursor-pointer disabled:opacity-50"
-              >
-                {isExportingPdf ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <FileText className="w-3.5 h-3.5" />
+            {/* Cụm xuất bản: Tải PDF, Xuất Word, In ấn (hiển thị khi đang xem hoặc soạn thảo biên bản) */}
+            {currentView !== 'history' && (
+              <>
+                {onExportPdf && (
+                  <button
+                    type="button"
+                    id="btn-download-pdf"
+                    onClick={onExportPdf}
+                    disabled={isExportingPdf}
+                    title={`Tải file PDF Tháng ${currentReport.report_month}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 active:bg-rose-800 rounded-xl shadow-xs transition whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  >
+                    {isExportingPdf ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isExportingPdf ? 'Tạo PDF...' : 'Tải PDF'}</span>
+                  </button>
                 )}
-                <span>{isExportingPdf ? 'Tạo PDF...' : 'Tải PDF'}</span>
-              </button>
-            )}
 
-            {/* Xuất Word */}
-            {userRole === 'admin' && (
-              <button
-                type="button"
-                id="btn-export-word"
-                onClick={onExportWord}
-                title={`Xuất file Word Tháng ${currentReport.report_month}`}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-xl shadow-sm shadow-blue-500/25 transition whitespace-nowrap cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Xuất Word</span>
-              </button>
-            )}
+                <button
+                  type="button"
+                  id="btn-export-word"
+                  onClick={onExportWord}
+                  title={`Xuất file Word Tháng ${currentReport.report_month}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-xl shadow-sm shadow-blue-500/25 transition whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Xuất Word</span>
+                </button>
 
-            {/* In ấn */}
-            {userRole === 'admin' && (
-              <button
-                type="button"
-                id="btn-print-pdf"
-                onClick={onPreviewPrint}
-                title="In văn bản A4"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl transition whitespace-nowrap cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5 text-slate-600" />
-                <span>In ấn</span>
-              </button>
+                <button
+                  type="button"
+                  id="btn-print-pdf"
+                  onClick={onPreviewPrint}
+                  title="In văn bản A4"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl transition whitespace-nowrap cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 text-slate-600" />
+                  <span>In ấn</span>
+                </button>
+              </>
             )}
           </div>
         </div>

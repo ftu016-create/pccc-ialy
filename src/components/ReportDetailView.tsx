@@ -1,15 +1,14 @@
 import React, { useState } from 'react';
 import { ReportData, UserRole } from '../types';
-import { Printer, Download, Edit3, ArrowLeft, ZoomIn, ZoomOut, FileText, Loader2, Lock } from 'lucide-react';
-import { exportElementToPdf, generatePdfFilename } from '../services/exportPdf';
+import { Edit3, ZoomIn, ZoomOut, Lock } from 'lucide-react';
 import { DocumentA4Content } from './DocumentA4Content';
 
 interface ReportDetailViewProps {
   report: ReportData;
   onEdit: () => void;
   onBackToHistory?: () => void;
-  onExportWord: () => void;
-  onPrint: () => void;
+  onExportWord?: () => void;
+  onPrint?: () => void;
   userRole?: UserRole;
   onOpenAdminLogin?: () => void;
   onUpdateReport?: (updated: ReportData) => void;
@@ -18,34 +17,10 @@ interface ReportDetailViewProps {
 export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
   report,
   onEdit,
-  onBackToHistory,
-  onExportWord,
-  onPrint,
   userRole = 'viewer',
   onOpenAdminLogin,
-  onUpdateReport,
 }) => {
   const [zoom, setZoom] = useState<number>(100);
-  const [isExportingPdf, setIsExportingPdf] = useState(false);
-
-  const handleDownloadPdf = async () => {
-    const docEl = document.getElementById('detail-document-canvas');
-    if (!docEl) return;
-    try {
-      setIsExportingPdf(true);
-      // Temporarily remove scale transform for sharp 1:1 capture
-      const prevTransform = docEl.style.transform;
-      docEl.style.transform = 'none';
-      const filename = generatePdfFilename(report);
-      await exportElementToPdf(docEl, filename, report);
-      docEl.style.transform = prevTransform;
-    } catch (err) {
-      console.error('Error downloading PDF from detail view:', err);
-      onPrint();
-    } finally {
-      setIsExportingPdf(false);
-    }
-  };
 
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 space-y-4 font-sans">
@@ -81,9 +56,8 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
           </span>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Zoom controls */}
+        {/* Action Buttons: Zoom controls */}
+        <div className="flex items-center gap-2">
           <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
             <button
               onClick={() => setZoom((z) => Math.max(75, z - 10))}
@@ -92,7 +66,7 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
-            <span className="px-1.5 font-mono text-[11px] text-slate-600">{zoom}%</span>
+            <span className="px-2 font-mono text-[11px] font-semibold text-slate-600">{zoom}%</span>
             <button
               onClick={() => setZoom((z) => Math.min(125, z + 10))}
               className="p-1 hover:bg-white rounded text-slate-600 cursor-pointer"
@@ -101,40 +75,6 @@ export const ReportDetailView: React.FC<ReportDetailViewProps> = ({
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
           </div>
-
-          {/* Direct Download PDF Button */}
-          <button
-            type="button"
-            onClick={handleDownloadPdf}
-            disabled={isExportingPdf}
-            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
-            title="Tải file PDF"
-          >
-            {isExportingPdf ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <FileText className="w-3.5 h-3.5" />
-            )}
-            <span>{isExportingPdf ? 'Tạo PDF...' : 'Tải PDF'}</span>
-          </button>
-
-          <button
-            onClick={onExportWord}
-            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-2xs transition cursor-pointer"
-            title="Xuất file Word"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Xuất Word</span>
-          </button>
-
-          <button
-            onClick={onPrint}
-            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition shadow-2xs cursor-pointer"
-            title="In văn bản"
-          >
-            <Printer className="w-3.5 h-3.5 text-slate-600" />
-            <span>In</span>
-          </button>
         </div>
       </div>
 

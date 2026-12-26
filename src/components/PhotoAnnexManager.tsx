@@ -40,12 +40,21 @@ export const PhotoAnnexManager: React.FC<PhotoAnnexManagerProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
+  const debouncedSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Synchronize latest report reference to prevent stale closure data loss
   const reportRef = useRef(report);
   useEffect(() => {
     reportRef.current = report;
   }, [report]);
+
+  useEffect(() => {
+    return () => {
+      if (debouncedSaveRef.current) {
+        clearTimeout(debouncedSaveRef.current);
+      }
+    };
+  }, []);
 
   const photos = report.photos || [];
   const attachedPdfs = report.attachedPdfs || [];
@@ -192,15 +201,25 @@ export const PhotoAnnexManager: React.FC<PhotoAnnexManagerProps> = ({
     }
   };
 
-  // Update a specific photo field
+  // Update a specific photo field (debounce cloud write to avoid spamming on every keystroke)
   const updatePhoto = (id: string, field: keyof InspectionPhoto, value: any) => {
-    const updated = photos.map((p) => {
+    const nextPhotos = photos.map((p) => {
       if (p.id === id) {
         return { ...p, [field]: value };
       }
       return p;
     });
-    setPhotos(updated);
+    const updated: ReportData = {
+      ...reportRef.current,
+      photos: nextPhotos,
+      updated_at: new Date().toISOString(),
+    };
+    onChange(updated);
+
+    if (debouncedSaveRef.current) clearTimeout(debouncedSaveRef.current);
+    debouncedSaveRef.current = setTimeout(() => {
+      storageService.saveReport(updated);
+    }, 1200);
   };
 
   // Move photo up/down

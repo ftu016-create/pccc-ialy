@@ -13,48 +13,148 @@
         },
         "updatedAt": {
           "type": "string",
-          "description": "ISO timestamp of the last update"
+          "description": "ISO timestamp of the last update",
+          "maxLength": 64
         }
       },
       "required": ["adminPin"]
     },
+    "StaffMember": {
+      "title": "Staff Member",
+      "description": "Inspection delegation member entry",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Full name of staff member",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "description": "Title or role on the inspection team",
+          "maxLength": 120
+        }
+      },
+      "required": ["name", "role"]
+    },
+    "StaffDirectory": {
+      "title": "Staff Directory",
+      "description": "Shared directory of inspection team members synchronized across devices",
+      "type": "object",
+      "properties": {
+        "staff": {
+          "type": "array",
+          "description": "List of inspection team members (up to 200)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of the last update",
+          "maxLength": 64
+        }
+      },
+      "required": ["staff"]
+    },
     "ReportDoc": {
       "title": "Inspection Report Document",
-      "description": "Monthly PCCC inspection report shared across all workshop stations and devices",
+      "description": "Monthly PCCC inspection report metadata and core content shared across all devices",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
-          "description": "Unique report identifier"
+          "description": "Unique report identifier",
+          "maxLength": 128
         },
         "month": {
           "type": "string",
-          "description": "Inspection report month (MM/YYYY)"
+          "description": "Inspection report month (MM/YYYY)",
+          "maxLength": 100
         },
         "reportDate": {
           "type": "string",
-          "description": "Formatted date of inspection"
+          "description": "Formatted date of inspection",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "description": "Workflow status of the report",
+          "enum": ["draft", "in_progress", "completed"]
         },
         "dataJson": {
           "type": "string",
-          "description": "Full serialized JSON representation of the report"
+          "description": "Lightweight serialized core JSON representation of the report (heavy media offloaded to assets subcollection)",
+          "maxLength": 950000
+        },
+        "hasOffloadedAssets": {
+          "type": "boolean",
+          "description": "Whether binary images/PDFs are stored in the assets subcollection"
+        },
+        "assetVersion": {
+          "type": "string",
+          "description": "Version marker bumped after all asset chunks finish uploading",
+          "maxLength": 64
         },
         "updatedAt": {
           "type": "string",
-          "description": "ISO timestamp of last update"
+          "description": "ISO timestamp of last update",
+          "maxLength": 64
         }
       },
       "required": ["id", "month", "dataJson"]
+    },
+    "ReportAssetChunk": {
+      "title": "Report Asset Chunk",
+      "description": "Chunked binary asset (photo, PDF, rendered PDF page, or large signature) stored under 1MB per document",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique chunk document ID",
+          "maxLength": 128
+        },
+        "reportId": {
+          "type": "string",
+          "description": "Parent report ID",
+          "maxLength": 128
+        },
+        "assetKey": {
+          "type": "string",
+          "description": "Logical key linking chunks of the same asset",
+          "maxLength": 200
+        },
+        "chunkIndex": {
+          "type": "integer",
+          "description": "Zero-based index of this chunk"
+        },
+        "totalChunks": {
+          "type": "integer",
+          "description": "Total number of chunks for this asset"
+        },
+        "data": {
+          "type": "string",
+          "description": "Slice of data URL string (max 650,000 chars)",
+          "maxLength": 650000
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last update",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "reportId", "assetKey", "chunkIndex", "totalChunks", "data"]
     }
   },
   "firestore": {
     "/app_settings/{settingId}": {
       "schema": "SystemConfig",
-      "description": "Global application configuration documents including admin PIN"
+      "description": "Global application settings: system_config (admin PIN) and staff_directory (shared inspection team)"
     },
     "/reports/{reportId}": {
       "schema": "ReportDoc",
       "description": "All monthly PCCC inspection reports shared across all computers"
+    },
+    "/reports/{reportId}/assets/{assetId}": {
+      "schema": "ReportAssetChunk",
+      "description": "Chunked photos, PDFs, PDF page previews, and large signatures for each report"
     }
   }
 }

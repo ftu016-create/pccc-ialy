@@ -202,6 +202,61 @@ async function startServer() {
     });
   });
 
+  // GOOGLE SHEETS PROXY FETCH
+  app.get('/api/fetch-sheet', async (req, res) => {
+    const sheetUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const sheetName = typeof req.query.sheet === 'string' ? req.query.sheet.trim() : '';
+    const gidParam = typeof req.query.gid === 'string' ? req.query.gid.trim() : '';
+
+    if (!sheetUrl) {
+      return res.status(400).json({ success: false, message: 'Thiếu đường dẫn url Google Sheet' });
+    }
+
+    try {
+      const idMatch = sheetUrl.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+      if (!idMatch || !idMatch[1]) {
+        return res.status(400).json({ success: false, message: 'Đường dẫn Google Sheet không hợp lệ' });
+      }
+      const sheetId = idMatch[1];
+      const foundGidMatch = sheetUrl.match(/[?&#]gid=([0-9]+)/);
+      const gid = gidParam || (foundGidMatch && foundGidMatch[1] ? foundGidMatch[1] : '');
+
+      let targetUrl = '';
+      if (sheetName) {
+        targetUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}`;
+      } else if (gid) {
+        targetUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
+      } else {
+        targetUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv`;
+      }
+
+      let response = await fetch(targetUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)',
+        },
+      });
+
+      if (!response.ok) {
+        // Fallback to gviz query
+        const gvizUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv${gid ? `&gid=${gid}` : ''}${sheetName ? `&sheet=${encodeURIComponent(sheetName)}` : ''}`;
+        response = await fetch(gvizUrl);
+      }
+
+      if (!response.ok) {
+        return res.status(response.status).json({
+          success: false,
+          message: `Google Sheet phản hồi trạng thái ${response.status}. Có thể trang tính đang ở chế độ Riêng tư (Private). Bạn có thể mở quyền 'Bất kỳ ai có liên kết đều xem được' hoặc chọn tải file Excel lên.`,
+        });
+      }
+
+      const csvText = await response.text();
+      res.json({ success: true, csvText, sheetId, sheetName, gid });
+    } catch (err: any) {
+      console.error('Error fetching sheet:', err);
+      res.status(500).json({ success: false, message: err?.message || 'Lỗi kết nối tới Google Sheet' });
+    }
+  });
+
   // 2. REPORTS
   // GET all reports (USER + ADMIN can read)
   app.get('/api/reports', (req, res) => {

@@ -19,7 +19,8 @@ import { DEFAULT_STAFF_DIRECTORY } from '../data/defaultData';
 import { getSignatureForPerson } from '../data/sampleSignatures';
 import { SignatureModal } from './SignatureModal';
 import { PhotoAnnexManager } from './PhotoAnnexManager';
-import { Lock } from 'lucide-react';
+import { FireExtinguisherScannerModal } from './FireExtinguisherScannerModal';
+import { Lock, FileSpreadsheet } from 'lucide-react';
 
 interface ReportFormProps {
   data: ReportData;
@@ -45,11 +46,80 @@ export const ReportForm: React.FC<ReportFormProps> = ({
   onOpenAdminLogin,
 }) => {
   const [signingPerson, setSigningPerson] = useState<{ name: string; isManager?: boolean } | null>(null);
+  const [showExtinguisherScanner, setShowExtinguisherScanner] = useState<boolean>(false);
 
   const updateField = <K extends keyof ReportData>(field: K, value: ReportData[K]) => {
     onChange({
       ...data,
       [field]: value,
+    });
+  };
+
+  // Handler to apply extinguisher scan results from Google Sheet/Excel
+  const handleApplyExtinguisherScan = (
+    targetSection: 'ialy' | 'ialy_mr' | 'both',
+    result: {
+      ialyFailed: number;
+      ialyMrFailed: number;
+      failedItems: any[];
+      autoUpdateNote?: boolean;
+    }
+  ) => {
+    const updatedEquip = data.equip.map((item) => {
+      // Find row 1: Phương tiện chữa cháy
+      if (item.stt.trim() === '1') {
+        const isIalyMR = item.id === 'eq-11' || item.name.toLowerCase().includes('mr');
+
+        if (targetSection === 'ialy_mr' && isIalyMR) {
+          const totalQty = parseInt(item.qty, 10) || 332;
+          const badCount = result.ialyMrFailed;
+          const okCount = Math.max(0, totalQty - badCount);
+          let noteText = item.note || '';
+          if (result.autoUpdateNote && badCount > 0) {
+            noteText = `Có ${badCount} bình không đạt (vạch đỏ/ngoài vùng xanh), kiến nghị thay thế.`;
+          }
+          return {
+            ...item,
+            bad: String(badCount),
+            ok: String(okCount),
+            note: noteText,
+          };
+        } else if (targetSection === 'ialy' && !isIalyMR) {
+          const totalQty = parseInt(item.qty, 10) || 409;
+          const badCount = result.ialyFailed;
+          const okCount = Math.max(0, totalQty - badCount);
+          let noteText = item.note || '';
+          if (result.autoUpdateNote && badCount > 0) {
+            noteText = `Có ${badCount} bình không đạt (vạch đỏ/ngoài vùng xanh), kiến nghị thay thế.`;
+          }
+          return {
+            ...item,
+            bad: String(badCount),
+            ok: String(okCount),
+            note: noteText,
+          };
+        } else if (targetSection === 'both') {
+          const totalQty = parseInt(item.qty, 10) || (isIalyMR ? 332 : 409);
+          const badCount = isIalyMR ? result.ialyMrFailed : result.ialyFailed;
+          const okCount = Math.max(0, totalQty - badCount);
+          let noteText = item.note || '';
+          if (result.autoUpdateNote && badCount > 0) {
+            noteText = `Có ${badCount} bình không đạt (vạch đỏ/ngoài vùng xanh), kiến nghị thay thế.`;
+          }
+          return {
+            ...item,
+            bad: String(badCount),
+            ok: String(okCount),
+            note: noteText,
+          };
+        }
+      }
+      return item;
+    });
+
+    onChange({
+      ...data,
+      equip: updatedEquip,
     });
   };
 
@@ -450,9 +520,11 @@ export const ReportForm: React.FC<ReportFormProps> = ({
           <div>
             <h3 className="font-bold text-base text-[#17365d] flex items-center gap-2">
               <span>👥</span>
-              <span>1. Danh sách đoàn kiểm tra</span>
+              <span>1. Danh sách đoàn kiểm tra ("Chúng tôi gồm")</span>
             </h3>
-            
+            <span className="text-xs text-slate-500">
+              Có thể thêm, bớt người, chọn nhanh từ danh sách đoàn hoặc nhập người mới bất kỳ.
+            </span>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
@@ -541,14 +613,26 @@ export const ReportForm: React.FC<ReportFormProps> = ({
 
       {/* ---------------- CARD 3: PHƯƠNG TIỆN, HỆ THỐNG PCCC (TABLE 1) ---------------- */}
       <div className="bg-white rounded-xl shadow-xs p-5 sm:p-6 transition-all border border-slate-200">
-        <div className="flex flex-wrap items-center justify-between pb-3 mb-4 border-b border-slate-100 gap-2">
+        <div className="flex flex-wrap items-center justify-between pb-3 mb-4 border-b border-slate-100 gap-3">
           <div>
             <h3 className="font-bold text-base text-[#17365d] flex items-center gap-2">
               <span>🚒</span>
               <span>2. Phương tiện, hệ thống PCCC, cứu nạn cứu hộ & nguồn nước</span>
             </h3>
-            
+            <span className="text-xs text-slate-500">
+              Bảng kiểm kê thiết bị tại Nhà máy thủy điện Ialy (Mục I) và Ialy Mở rộng (Mục II).
+            </span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowExtinguisherScanner(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer ring-2 ring-emerald-500/20"
+            title="Tự động quét số liệu bình chữa cháy không đạt (vạch đỏ, ngoài vùng xanh) từ Google Sheet hoặc Excel"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>🔄 Quét từ Google Sheet</span>
+          </button>
         </div>
 
         {/* Table header */}
@@ -589,7 +673,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({
                       className="flex items-center gap-1 text-xs px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded font-medium shadow-2xs"
                     >
                       <Plus className="w-3 h-3" />
-                      <span>+ Thêm dòng</span>
+                      <span>+ Thêm dòng mục {eq.stt}</span>
                     </button>
                     <button
                       type="button"
@@ -650,8 +734,19 @@ export const ReportForm: React.FC<ReportFormProps> = ({
                     value={eq.bad}
                     onChange={(e) => updateEquipRow(eq.id, 'bad', e.target.value)}
                     placeholder="Không đạt"
-                    className="w-full px-2 py-1.5 border border-slate-300 rounded text-center font-mono text-rose-600"
+                    className="w-full px-2 py-1.5 border border-slate-300 rounded text-center font-mono text-rose-600 font-bold"
                   />
+                  {eq.stt.trim() === '1' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowExtinguisherScanner(true)}
+                      className="w-full mt-1 text-[10px] text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded py-0.5 font-semibold flex items-center justify-center gap-0.5 transition cursor-pointer"
+                      title="Quét số liệu bình chữa cháy từ Google Sheet / Excel"
+                    >
+                      <FileSpreadsheet className="w-2.5 h-2.5" />
+                      <span>Quét Sheet</span>
+                    </button>
+                  )}
                 </div>
                 <div className="md:col-span-2">
                   <input
@@ -699,7 +794,9 @@ export const ReportForm: React.FC<ReportFormProps> = ({
               <span>🔥</span>
               <span>3. Nguồn lửa, nguồn nhiệt, thiết bị sinh nhiệt & chất dễ cháy nổ</span>
             </h3>
-            
+            <span className="text-xs text-slate-500">
+              Kiểm tra việc sử dụng lửa/hàn mài xâm thực BXCT các tổ máy và chất dễ cháy nổ.
+            </span>
           </div>
 
           <button
@@ -708,7 +805,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({
             className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-md text-xs font-bold shadow-2xs"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>+ Thêm dòng</span>
+            <span>+ Thêm dòng nguồn nhiệt</span>
           </button>
         </div>
 
@@ -794,7 +891,9 @@ export const ReportForm: React.FC<ReportFormProps> = ({
               <span>🚪</span>
               <span>4. Thoát nạn, ngăn cháy, chống cháy lan, chống khói</span>
             </h3>
-            
+            <span className="text-xs text-slate-500">
+              Kiểm tra hành lang, cửa thoát nạn, cầu thang thoát nạn và các giải pháp ngăn cháy lan.
+            </span>
           </div>
 
           <button
@@ -803,7 +902,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({
             className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-md text-xs font-bold shadow-2xs"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>+ Thêm dòng</span>
+            <span>+ Thêm dòng thoát nạn</span>
           </button>
         </div>
 
@@ -930,7 +1029,9 @@ export const ReportForm: React.FC<ReportFormProps> = ({
               <span>✍️</span>
               <span>Chữ ký thành viên kiểm tra & Lãnh đạo ký duyệt</span>
             </h3>
-            
+            <span className="text-xs text-slate-500">
+              Nhấn vào từng ô chữ ký để ký tên hoặc đổi mẫu chữ ký.
+            </span>
           </div>
         </div>
 
@@ -1075,6 +1176,15 @@ export const ReportForm: React.FC<ReportFormProps> = ({
             }
           }}
           onClose={() => setSigningPerson(null)}
+        />
+      )}
+
+      {/* Fire Extinguisher Scanner Modal */}
+      {showExtinguisherScanner && (
+        <FireExtinguisherScannerModal
+          report={data}
+          onClose={() => setShowExtinguisherScanner(false)}
+          onApply={handleApplyExtinguisherScan}
         />
       )}
     </div>
